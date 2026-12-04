@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — every pre-token protocol, ranked by launch value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="mark">◉</div>
+    <div>
+      <h1>TOKEN <span>RADAR</span></h1>
+      <p class="tag">Every protocol with no token yet, ranked by what its launch would be worth.</p>
+    </div>
+  </div>
+  <div class="meta">
+    <div>Snapshot <b>%%AS_OF%%</b> · DefiLlama</div>
+    <div>%%TOTAL_N%% protocols · %%PRE_TOKEN%% pre-token · %%LIVE_N%% already trading</div>
+    <div>Model <b>radar-5</b> · fitted, not hand-ranked</div>
+  </div>
+</header>
+
+<section class="kpis" aria-label="Headline figures">
+  <div class="kpi"><div class="kpi-v">%%BRIER%% <span class="vs">vs %%NAIVE_BRIER%% naive</span></div><div class="kpi-l">launch-odds Brier score, 5-fold CV</div><div class="kpi-s">median 12-month odds %%MEDIAN_ODDS%%</div></div>
+  <div class="kpi"><div class="kpi-v">%%BOARD_ROWS%%</div><div class="kpi-l">rows on the board</div><div class="kpi-s">%%WATCHLIST%% watchlist + %%EARLY%% early</div></div>
+  <div class="kpi"><div class="kpi-v">%%TOP1_NAME%%</div><div class="kpi-l">rank #1 by expected value</div><div class="kpi-s">%%TOP1_EV%% expected · P10–P90 on its page</div></div>
+  <div class="kpi"><div class="kpi-v">%%FARM1000%% / %%BOARD_ROWS%%</div><div class="kpi-l">FARM at $1,000 after all costs</div><div class="kpi-s">$100: %%FARM100%% · $10,000: %%FARM10000%%</div></div>
+  <div class="kpi"><div class="kpi-v">%%SLOPE%%</div><div class="kpi-l">size slope: value grows as TVL^%%SLOPE%%</div><div class="kpi-s">global median multiple %%GLOBAL_MULT%%× · %%PEERS%% priced peers</div></div>
+</section>
+
+<section class="toolbar" aria-label="Filters">
+  <input id="q" type="search" placeholder="Search name or slug…" autocomplete="off">
+  <select id="cat" aria-label="Category"><option value="">All categories</option></select>
+  <select id="chain" aria-label="Chain"><option value="">All chains</option></select>
+  <label class="slider">Min 12m odds <output id="odds-out">0%</output>
+    <input id="min-odds" type="range" min="0" max="60" step="5" value="0">
+  </label>
+  <select id="min-ev" aria-label="Minimum expected value">
+    <option value="0">Any expected value</option>
+    <option value="100000">≥ $100K</option>
+    <option value="500000">≥ $500K</option>
+    <option value="1000000">≥ $1M</option>
+    <option value="5000000">≥ $5M</option>
+  </select>
+  <select id="sort" aria-label="Sort by">
+    <option value="ev">Sort: expected value</option>
+    <option value="fitted">Sort: fitted market cap</option>
+    <option value="odds">Sort: launch odds</option>
+    <option value="tvl">Sort: TVL</option>
+    <option value="growth">Sort: 7-day growth</option>
+    <option value="age">Sort: age</option>
+  </select>
+  <div class="tiers" role="group" aria-label="Capital tier">
+    <button data-tier="0">$100</button>
+    <button data-tier="1" class="on">$1,000</button>
+    <button data-tier="2">$10,000</button>
+  </div>
+</section>
+
+<section id="detail" class="detail" hidden></section>
+
+<main>
+  <div class="board-head">
+    <h2>The board <span id="count"></span></h2>
+    <p>Expected value = fitted market cap × P(launch in 12 months). Click a row for its detail, model breakdown and farm plan. Ranks are the model's claim, never make.fun's.</p>
+  </div>
+  <table class="board">
+    <thead><tr>
+      <th class="num">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
+      <th class="num">TVL</th><th class="num">7d</th><th class="num">Age</th>
+      <th class="num">Fitted mcap</th><th class="num">Odds 12m</th>
+      <th class="num">Expected value</th><th class="range">P10–P90</th>
+      <th class="num">Verdict</th><th class="num">Net / hour</th>
+    </tr></thead>
+    <tbody id="board-body"></tbody>
+  </table>
+  <button id="more" class="more">Show more rows</button>
+</main>
+
+<section class="method" id="method">
+  <h2>How the radar is built — and how it was checked</h2>
+  <div class="cols">
+    <div>
+      <h3>1 · The value curve</h3>
+      <p>Log market cap is regressed on log TVL with one intercept per well-populated category, fitted by Huber-robust ridge regression on the <b>%%PEERS%% priced protocols in launch-like categories</b>. CEX, bridge and liquid-staking tokens are left out of the fit: they trade on different economics, and fitting on all 128 priced peers is measurably worse (CV %%ALL_PEERS_MAE%% vs %%CV_MAE%%). The ridge penalty λ&nbsp;=&nbsp;%%LAMBDA_V%% is chosen by 5-fold hash-fold cross-validation, not by hand. Big protocols trade at far lower multiples of TVL — the fitted slope is %%SLOPE%%, so value grows as TVL^%%SLOPE%%.</p>
+      <h3>2 · Launch odds</h3>
+      <p>A logistic survival model: P(a protocol has a token by age <i>a</i>) from log age, log TVL, its category's token rate and 7-day growth. The 12-month odds for a protocol that has run <i>a</i> days with no token are (F(<i>a</i>+365) − F(<i>a</i>)) / (1 − F(<i>a</i>)). Its penalty λ&nbsp;=&nbsp;%%LAMBDA_O%% is chosen by 5-fold CV on Brier score. %%AGE_BANDS%%</p>
+      <h3>3 · Why growth and age don't price</h3>
+      <p>Among priced peers, 7-day growth correlates −0.15 with the log multiple and age −0.02: neither prices a launch. They enter through the odds instead, where age is the strongest predictor. The ablation table is the receipt.</p>
+      <h3>4 · Intervals and honesty checks</h3>
+      <p>100 seeded bootstrap resamples refit <i>both</i> halves and give every row a P10–P90 band on its expected value. Value fit on the same folds: %%CV_MAE%% mean abs log error vs %%NAIVE_MAE%% naive, %%WITHIN2X%% of held-out values within 2×. Walk-forward (fit the older half of priced peers, predict the newer half): %%WF_MAE%% vs %%WF_NAIVE_MAE%% naive. Placebo (same folds, shuffled targets): %%PLACEBO_MAE%% — worse than the real fit (%%CV_MAE%%) and barely better than naive, so the pairing itself carries the signal.</p>
+    </div>
+    <div>
+      <h3>Ablation — 5-fold CV mean abs log error</h3>
+      <table class="mini"><thead><tr><th>Variant</th><th class="num">CV error</th><th class="num">Within 2×</th></tr></thead>
+      <tbody>%%ABLATION_ROWS%%</tbody></table>
+      <h3>Odds calibration — CV deciles</h3>
+      <table class="mini"><thead><tr><th>Decile</th><th class="num">Mean predicted</th><th class="num">Actual rate</th><th class="num">n</th></tr></thead>
+      <tbody>%%CALIBRATION_ROWS%%</tbody></table>
+      <h3>Farm assumptions</h3>
+      <p class="small">Airdrop pool = 10% of the fitted market cap; a farmer's share = capital ÷ (capital + $2,000,000) of farmer capital chasing the same launch. Gas per transaction: $4 on Ethereum, $0.50 on L2s, $1 elsewhere; 3 setup transactions plus one a week. Opportunity cost 5% APR on capital over the hold (60 days if under 6 months old, 45 if under a year, else 30). Time at $25/hour: 1 hour to set up, 10 minutes a week. Verdict is FARM only when the expected net clears all of it.</p>
+    </div>
+  </div>
+</section>
+
+<section class="ledger" id="ledger">
+  <h2>All %%TOTAL_N%% protocols, accounted for</h2>
+  <p class="small">The board is the floor, never the ceiling: the watchlist plus every rankable pre-token protocol below the $50M floor. Nothing is dropped silently — every protocol the snapshot carries sits in exactly one bucket below.</p>
+  <table class="mini wide"><thead><tr><th>Bucket</th><th class="num">Protocols</th><th>What happens to them</th></tr></thead>
+  <tbody>%%LEDGER_ROWS%%</tbody></table>
+</section>
+
+<section class="cats" id="categories">
+  <h2>What priced peers actually trade at</h2>
+  <p class="small">Observed median market-cap / TVL multiple per category, from the priced protocols — the raw material the fitted curve is built on. Categories with fewer than five priced peers borrow the global curve.</p>
+  <table class="mini wide"><thead><tr><th>Category</th><th class="num">Priced peers</th><th class="num">Median multiple</th><th class="num">Token rate</th></tr></thead>
+  <tbody>%%CATEGORY_ROWS%%</tbody></table>
+</section>
+
+<section class="live" id="live">
+  <h2>Already trading — the market's own values</h2>
+  <p class="small">Protocols whose token already trades are set aside from the board and shown at their real market cap, with the fitted value beside them as a residual check on the curve. A launch candidate never borrows a traded token's price.</p>
+  <table class="mini wide"><thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Multiple</th><th class="num">Fitted mcap</th></tr></thead>
+  <tbody>%%LIVE_ROWS%%</tbody></table>
+</section>
+
+<footer>
+  <p><b>A note on what this claims.</b> A protocol “records no token” — that is DefiLlama's record, not proof it has none. An implied value is this radar's claim, never make.fun's, and a FARM verdict is an expected-value statement under the assumptions above, not a promise. Farm only from links the protocol itself publishes, and never pay to claim.</p>
+  <p>Data: DefiLlama protocols snapshot, %%AS_OF%%. Built by an AI agent for make.fun's “Build the best token launch radar” bounty. Model radar-5.</p>
+</footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
