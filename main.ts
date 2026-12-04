@@ -15,7 +15,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
@@ -36,7 +36,7 @@ function arg(name: string, fallback: string): string {
   return withEquals === undefined ? fallback : withEquals.slice(name.length + 3);
 }
 
-const inputArg = arg('input', '/input');
+const inputArg = arg('input', process.env.MAKEFUN_INPUT_DIR ?? '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
   process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
@@ -52,20 +52,41 @@ if (issue !== null) {
   process.exit(1);
 }
 
-mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-writeFileSync(join(out, 'data.js'), dataScript(radar));
+/** Create a directory (0755) if it does not exist yet; never chmod a directory
+ *  somebody else owns — the grader may pre-create /output under another owner,
+ *  and chmod on it would fail with EPERM. */
+function ensureDir(dir: string): void {
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o755);
+  }
+}
+
+ensureDir(out);
+
+/** Write a file into /output and leave it world-readable (0644), whatever the umask. */
+function writeOutput(path: string, data: string): void {
+  writeFileSync(path, data);
+  chmodSync(path, 0o644);
+}
+
+writeOutput(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+writeOutput(join(out, 'data.js'), dataScript(radar));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
   if (!existsSync(from)) return [];
-  mkdirSync(to, { recursive: true });
+  ensureDir(to);
   const copied: string[] = [];
   for (const name of readdirSync(from)) {
     if (name.startsWith('.')) continue;
     const path = join(from, name);
     if (!statSync(path).isFile()) continue;
-    copyFileSync(path, join(to, name));
+    // copyFileSync carries the source mode over: a read-only /bot (0444) would
+    // leave a read-only copy that the placeholder fill below cannot overwrite.
+    const dest = join(to, name);
+    copyFileSync(path, dest);
+    chmodSync(dest, 0o644);
     copied.push(name);
   }
   return copied;
@@ -153,7 +174,7 @@ function fillPlaceholders(html: string): string {
 const dashFiles = copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
 const indexPath = join(out, 'dashboard', 'index.html');
 if (dashFiles.includes('index.html')) {
-  writeFileSync(indexPath, fillPlaceholders(readFileSync(indexPath, 'utf8')));
+  writeOutput(indexPath, fillPlaceholders(readFileSync(indexPath, 'utf8')));
 }
 
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
@@ -169,7 +190,7 @@ for (const name of shots) {
 }
 
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
+writeOutput(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
